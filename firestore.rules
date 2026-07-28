@@ -1,0 +1,171 @@
+rules_version = '2';
+
+// Pet Health App — Firestore security rules
+// Model: clinic (staff) writes all clinical data; owners read only their own pets' data.
+// Staff identity = existence of a doc at staff/{authUid} (created by the seed/admin script).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // A user is "staff" (vet panel) if they have a registry doc at staff/{uid}.
+    function isStaff() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
+
+    function petOwnerId(petId) {
+      return get(/databases/$(database)/documents/pets/$(petId)).data.ownerId;
+    }
+
+    function ownsPet(petId) {
+      return isSignedIn() && petOwnerId(petId) == request.auth.uid;
+    }
+
+    // ---- owners ----
+    match /owners/{ownerId} {
+      allow read:   if isStaff() || (isSignedIn() && request.auth.uid == ownerId);
+      allow create: if isSignedIn() && request.auth.uid == ownerId;
+      allow update: if isStaff() || (isSignedIn() && request.auth.uid == ownerId);
+      allow delete: if isStaff();
+    }
+
+    // ---- pets ----
+    // Owners may create/edit their own pets but can never reassign ownerId.
+    match /pets/{petId} {
+      allow read:   if isStaff() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isStaff()
+        || (isSignedIn() && request.resource.data.ownerId == request.auth.uid);
+      allow update: if isStaff()
+        || (isSignedIn()
+            && resource.data.ownerId == request.auth.uid
+            && request.resource.data.ownerId == resource.data.ownerId);
+      allow delete: if isStaff();
+    }
+
+    // ---- clinical collections ----
+    // Visits stay VET-ONLY writes. Vaccinations / dewormings / medications now
+    // also accept OWNER-created self-reported entries, but only marked
+    // source:"owner" + verified:false. Owners can never edit, delete, or
+    // verify — including their own entries; only staff can flip verified:true.
+    function ownerSelfReport() {
+      return request.resource.data.source == 'owner'
+        && request.resource.data.verified == false;
+    }
+
+    match /visits/{docId} {
+      allow read:  if isStaff() || ownsPet(resource.data.petId);
+      allow write: if isStaff();
+    }
+    match /vaccinations/{docId} {
+      allow read:   if isStaff() || ownsPet(resource.data.petId);
+      allow create: if isStaff()
+        || (ownsPet(request.resource.data.petId) && ownerSelfReport());
+      allow update, delete: if isStaff();
+    }
+    match /dewormings/{docId} {
+      allow read:   if isStaff() || ownsPet(resource.data.petId);
+      allow create: if isStaff()
+        || (ownsPet(request.resource.data.petId) && ownerSelfReport());
+      allow update, delete: if isStaff();
+    }
+    match /medications/{docId} {
+      allow read:   if isStaff() || ownsPet(resource.data.petId);
+      allow create: if isStaff()
+        || (ownsPet(request.resource.data.petId) && ownerSelfReport());
+      allow update, delete: if isStaff();
+    }
+
+    // ---- reports: staff full; owner reads own pet's; owner may create only uploadedBy=="owner" ----
+    match /reports/{docId} {
+      allow read:   if isStaff() || ownsPet(resource.data.petId);
+      allow create: if isStaff()
+        || (ownsPet(request.resource.data.petId)
+            && request.resource.data.uploadedBy == 'owner');
+      allow update, delete: if isStaff()
+        || (ownsPet(resource.data.petId) && resource.data.uploadedBy == 'owner');
+    }
+
+    // ---- appointments (v1.1): owner books, clinic manages ----
+    match /appointments/{id} {
+      allow read: if isStaff()
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && ownsPet(request.resource.data.petId)
+        && request.resource.data.status == 'Requested';
+      // Staff can change any status; an owner may only cancel their own.
+      allow update: if isStaff()
+        || (isSignedIn()
+            && resource.data.ownerId == request.auth.uid
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.petId == resource.data.petId
+            && request.resource.data.status == 'Cancelled');
+      allow delete: if isStaff();
+    }
+
+    // ---- teleconsultations (v1.1): keyed 1:1 by appointmentId ----
+    // Staff-only writes (link + notes). Readable by staff or the owner of the
+    // referenced appointment — derived from the doc key so it works before the
+    // teleconsult doc exists.
+    match /teleconsultations/{appointmentId} {
+      allow read: if isStaff()
+        || (isSignedIn()
+            && exists(/databases/$(database)/documents/appointments/$(appointmentId))
+            && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.ownerId == request.auth.uid);
+      allow write: if isStaff();
+    }
+
+    // ---- second opinion requests (v1.1) ----
+    match /secondOpinionRequests/{id} {
+      allow read: if isStaff()
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && ownsPet(request.resource.data.petId)
+        && request.resource.data.status == 'Requested';
+      allow update, delete: if isStaff();
+    }
+
+    // ---- reference data ----
+    match /clinics/{clinicId} {
+      allow read:  if isSignedIn();
+      allow write: if isStaff();
+    }
+    match /vets/{vetId} {
+      allow read:  if isSignedIn();
+      allow write: if isStaff();
+    }
+
+    // ---- staff registry ----
+    // Any signed-in user may read THEIR OWN entry (role resolution at login);
+    // staff may read the registry. Self-registration: an email/password user
+    // (clinic signup) may create their own entry exactly once — phone-auth
+    // owners have no email token, so they can never self-promote.
+    match /staff/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isStaff());
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.auth.token.email != null
+        && request.resource.data.role == 'staff';
+      allow update, delete: if false;
+    }
+
+    // ---- public share cards: denormalized Pet ID snapshot, keyed by the ----
+    // shareId. Readable by anyone holding the link (no auth). Written by staff
+    // or by the pet's owner. The owner may only write the card whose id is
+    // THIS pet's own shareId — otherwise, since shareIds are shared publicly,
+    // one owner could overwrite another's card by targeting its shareId.
+    match /publicCards/{shareId} {
+      allow get:  if true;
+      allow list: if false;
+      allow create, update: if isStaff()
+        || (isSignedIn()
+            && get(/databases/$(database)/documents/pets/$(request.resource.data.petId)).data.ownerId == request.auth.uid
+            && get(/databases/$(database)/documents/pets/$(request.resource.data.petId)).data.shareId == shareId);
+      allow delete: if isStaff();
+    }
+  }
+}

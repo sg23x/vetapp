@@ -1,0 +1,13 @@
+#!/bin/bash
+# Strip com.apple.FinderInfo from the codesign target and its enclosing bundle
+# dir(s) — that stamp (added by iCloud's File Provider) is what codesign rejects
+# as "detritus". xattr -d is a no-op if the attr is absent. Then delegate.
+args=("$@"); n=${#args[@]}
+if [ "$n" -gt 0 ]; then
+  f="${args[$((n-1))]}"
+  d1="$(dirname "$f")"; d2="$(dirname "$d1")"
+  for p in "$f" "$d1" "$d2"; do
+    [ -e "$p" ] && /usr/bin/xattr -d com.apple.FinderInfo "$p" 2>/dev/null
+  done
+fi
+exec /usr/bin/codesign "$@"

@@ -1,0 +1,11 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
+#include "Generated.xcconfig"
+
+// Signing is set per-build on the xcodebuild command line:
+//  - Device : automatic signing with the Personal Team (real application-identifier,
+//             so FirebaseAuth's keychain works — no custom entitlements needed).
+//  - Sim    : CODE_SIGNING_ALLOWED=NO (simulator doesn't need signing).
+// Builds go to /private/tmp to avoid the macOS-26 iCloud "detritus" codesign bug.
+
+DEVELOPMENT_TEAM = 8Y9LL3H3Z2
+CODE_SIGN_STYLE = Automatic

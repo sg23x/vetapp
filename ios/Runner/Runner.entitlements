@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- FirebaseAuth persists the signed-in user in the keychain. Without a
+	     keychain-access-group the simulator returns errSecMissingEntitlement (-34018)
+	     and sign-in throws. Xcode strips this for a team-less ad-hoc build, so the
+	     build re-signs the .app with THIS file directly (see scripts/run_ios_sim.sh).
+	     A literal group is fine on the simulator. For a real device, prefix with
+	     $(AppIdentifierPrefix). (No application-identifier here — a team-less literal
+	     one makes SpringBoard refuse to launch the app.) -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>com.soumyagupta.petapp</string>
+	</array>
+</dict>
+</plist>

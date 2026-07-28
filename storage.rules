@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// Firebase Storage rules
+// Layout:
+//   pet_photos/{petId}/...  — owner-uploaded pet photo
+//   reports/{petId}/...     — clinical reports (vet) and old reports (owner)
+// Ownership is enforced primarily by Firestore rules; here we require an
+// authenticated user and constrain size + content type.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Cross-service checks against Firestore: staff (any clinic user) or the
+    // pet's own owner. Files are keyed by {petId}, so we resolve ownership from
+    // the pets/{petId} doc. Without these, any signed-in user could read every
+    // pet's report files or write into another pet's folder.
+    function isStaff() {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/staff/$(request.auth.uid));
+    }
+
+    function ownsPet(petId) {
+      return isSignedIn()
+        && firestore.get(/databases/(default)/documents/pets/$(petId)).data.ownerId == request.auth.uid;
+    }
+
+    function canAccessPet(petId) {
+      return isStaff() || ownsPet(petId);
+    }
+
+    function isValidUpload() {
+      return request.resource.size < 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || request.resource.contentType == 'application/pdf'
+        );
+    }
+
+    match /pet_photos/{petId}/{allPaths=**} {
+      allow read:  if canAccessPet(petId);
+      allow write: if canAccessPet(petId) && isValidUpload();
+    }
+
+    match /reports/{petId}/{allPaths=**} {
+      allow read:  if canAccessPet(petId);
+      allow write: if canAccessPet(petId) && isValidUpload();
+    }
+  }
+}
