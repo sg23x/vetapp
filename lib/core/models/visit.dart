@@ -11,6 +11,7 @@ class Visit {
   final String treatment;
   final String? vetId;
   final DateTime? nextVisitRecommended; // drives the visit reminder (v1.1)
+  final String? clinicId;
   final DateTime? createdAt;
 
   const Visit({
@@ -23,6 +24,7 @@ class Visit {
     this.vetId,
     this.nextVisitRecommended,
     this.createdAt,
+    this.clinicId,
   });
 
   factory Visit.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -37,6 +39,7 @@ class Visit {
       vetId: d['vetId'],
       nextVisitRecommended: tsToDate(d['nextVisitRecommended']),
       createdAt: tsToDate(d['createdAt']),
+      clinicId: d['clinicId'],
     );
   }
 
@@ -48,6 +51,7 @@ class Visit {
         'treatment': treatment,
         'vetId': vetId,
         'nextVisitRecommended': dateToTs(nextVisitRecommended),
+        'clinicId': clinicId,
         'createdAt': dateToTs(createdAt),
       };
 }

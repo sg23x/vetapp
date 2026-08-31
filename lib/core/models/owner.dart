@@ -9,6 +9,8 @@ class Owner {
   final String area;
   final DateTime? consentGivenAt;
   final String? fcmToken;
+  /// Clinics this owner is a patient of — drives which staff may read them.
+  final List<String> clinicIds;
   final DateTime? createdAt;
 
   const Owner({
@@ -18,6 +20,7 @@ class Owner {
     required this.area,
     this.consentGivenAt,
     this.fcmToken,
+    this.clinicIds = const [],
     this.createdAt,
   });
 
@@ -32,6 +35,8 @@ class Owner {
       area: d['area'] ?? '',
       consentGivenAt: tsToDate(d['consentGivenAt']),
       fcmToken: d['fcmToken'],
+      clinicIds:
+          List<String>.from((d['clinicIds'] as List<dynamic>?) ?? const []),
       createdAt: tsToDate(d['createdAt']),
     );
   }
@@ -42,6 +47,7 @@ class Owner {
         'area': area,
         'consentGivenAt': dateToTs(consentGivenAt),
         'fcmToken': fcmToken,
+        'clinicIds': clinicIds,
         'createdAt': dateToTs(createdAt),
       };
 
@@ -58,6 +64,7 @@ class Owner {
         area: area ?? this.area,
         consentGivenAt: consentGivenAt ?? this.consentGivenAt,
         fcmToken: fcmToken ?? this.fcmToken,
+        clinicIds: clinicIds,
         createdAt: createdAt,
       );
 }

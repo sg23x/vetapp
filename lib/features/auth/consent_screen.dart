@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_copy.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/state/auth_controller.dart';
+import '../../core/routing/routes.dart';
+import '../owner/onboarding_screen.dart';
 import '../../shared/widgets/common.dart';
 
 /// DPDP consent, shown on first login (spec 5.2). Cannot proceed without agreeing.
@@ -25,7 +28,11 @@ class _ConsentScreenState extends State<ConsentScreen> {
     setState(() => _saving = true);
     try {
       await db.giveConsent(uid);
-      await authCtrl.refreshOwner(); // clears needsConsent → redirect to /home
+      // Show the intro once, to first-time owners only. refreshOwner() clears
+      // needsConsent, so without this push the router would go straight home.
+      final firstTime = !await OnboardingScreen.hasSeen();
+      await authCtrl.refreshOwner();
+      if (firstTime && mounted) context.go(Routes.onboarding);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -34,8 +41,14 @@ class _ConsentScreenState extends State<ConsentScreen> {
   }
 
   Future<void> _openPrivacy() async {
-    final uri = Uri.parse(AppCopy.privacyPolicyUrl);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    // A leading '/' means the policy is served in-app; anything else is a
+    // hosted page and opens in the browser.
+    final url = AppCopy.privacyPolicyUrl;
+    if (url.startsWith('/')) {
+      context.push(url);
+      return;
+    }
+    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) {
       if (mounted) showSnack(context, 'Could not open the privacy policy');
     }
   }

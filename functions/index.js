@@ -139,7 +139,8 @@ async function handleMedications(now) {
     }
     const nextDose = tsToDate(m.nextDoseAt);
     if (nextDose && nextDose <= endOfDay(now)) {
-      await notifyPetOwner(m.petId, "Medication due", `${m.drugName} is due.`);
+      await notifyPetOwner(
+        m.petId, "Medication due", `${m.drugName} is due.`, "record");
       const advanced = new Date(
         nextDose.getTime() + doseIntervalDays(m.frequency) * DAY_MS
       );
@@ -151,7 +152,10 @@ async function handleMedications(now) {
   }
 }
 
-async function notifyPetOwner(petId, title, body) {
+// Reminders that mean "come in" deep-link to booking; a medication dose is
+// something the owner does at home, so it opens the record instead. The app
+// reads `target` on tap (spec v1.1 §3.6, reminder->booking conversion).
+async function notifyPetOwner(petId, title, body, target = "book") {
   const petDoc = await db.collection("pets").doc(petId).get();
   if (!petDoc.exists) return;
   const pet = petDoc.data();
@@ -162,7 +166,7 @@ async function notifyPetOwner(petId, title, body) {
     await getMessaging().send({
       token,
       notification: { title, body: `${pet.name || "Your pet"}: ${body}` },
-      data: { petId },
+      data: { petId, target },
     });
   } catch (e) {
     console.error("FCM send failed for pet", petId, e.message);

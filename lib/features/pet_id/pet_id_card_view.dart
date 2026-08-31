@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/constants/app_copy.dart';
+import '../../core/models/clinic.dart';
 import '../../core/models/pet.dart';
 import '../../core/models/vaccination.dart';
 import '../../core/theme/app_theme.dart';
@@ -21,6 +22,9 @@ class PetCardData {
   final String? rabiesTag;
   final String? shareId;
   final DateTime? rabiesValidTill;
+  /// The treating clinic, shown as "Cared for by …" on the card.
+  final String? clinicName;
+  final String? clinicLogoUrl;
 
   const PetCardData({
     required this.name,
@@ -32,6 +36,8 @@ class PetCardData {
     this.rabiesTag,
     this.shareId,
     this.rabiesValidTill,
+    this.clinicName,
+    this.clinicLogoUrl,
   });
 
   String get rabiesStatus {
@@ -45,7 +51,8 @@ class PetCardData {
   String? get shareUrl =>
       shareId == null ? null : '${AppCopy.publicCardBaseUrl}/$shareId';
 
-  factory PetCardData.fromPet(Pet pet, List<Vaccination> vaccinations) {
+  factory PetCardData.fromPet(Pet pet, List<Vaccination> vaccinations,
+      {Clinic? clinic}) {
     DateTime? rabies;
     for (final v in vaccinations) {
       if (v.vaccineType.toLowerCase().contains('rabies') &&
@@ -65,6 +72,8 @@ class PetCardData {
       rabiesTag: pet.rabiesTagNumber,
       shareId: pet.shareId,
       rabiesValidTill: rabies,
+      clinicName: clinic?.name,
+      clinicLogoUrl: clinic?.logoUrl,
     );
   }
 
@@ -78,6 +87,8 @@ class PetCardData {
         'rabiesTag': rabiesTag,
         'shareId': shareId,
         'rabiesValidTill': rabiesValidTill?.toIso8601String(),
+        'clinicName': clinicName,
+        'clinicLogoUrl': clinicLogoUrl,
       };
 
   factory PetCardData.fromJson(Map<String, dynamic> j) => PetCardData(
@@ -90,6 +101,8 @@ class PetCardData {
         rabiesTag: j['rabiesTag'],
         shareId: j['shareId'],
         rabiesValidTill: _parse(j['rabiesValidTill']),
+        clinicName: j['clinicName'],
+        clinicLogoUrl: j['clinicLogoUrl'],
       );
 
   static DateTime? _parse(dynamic v) =>
@@ -305,6 +318,36 @@ class PetIdCardView extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+              ],
+              if ((data.clinicName ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    if ((data.clinicLogoUrl ?? '').trim().isNotEmpty) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: CachedNetworkImage(
+                          imageUrl: data.clinicLogoUrl!,
+                          width: 22,
+                          height: 22,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        'Cared for by ${data.clinicName}',
+                        style: const TextStyle(
+                          color: _muted,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
               const SizedBox(height: 16),

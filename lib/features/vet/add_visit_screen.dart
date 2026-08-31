@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/routing/routes.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/state/auth_controller.dart';
+import '../../core/constants/clinical_presets.dart';
 import '../../shared/widgets/common.dart';
 
 /// Add a visit (spec 6.4).
@@ -53,6 +54,46 @@ class _AddVisitScreenState extends State<AddVisitScreen> {
     if (mounted) popOrGo(context, Routes.vetPet(widget.petId));
   }
 
+  /// Fills the three text fields from a template. Everything stays editable —
+  /// the template is a head start, not a prescription.
+  void _applyTemplate(VisitTemplate t) {
+    setState(() {
+      _complaint.text = t.complaint;
+      _diagnosis.text = t.diagnosis;
+      _treatment.text = t.treatment;
+    });
+    showSnack(context, 'Filled from “${t.label}” — edit anything that differs');
+  }
+
+  Widget _templatePicker(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Start from a common case',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final t in VisitTemplates.all)
+              ActionChip(
+                label: Text(t.label),
+                onPressed: () => _applyTemplate(t),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -66,7 +107,9 @@ class _AddVisitScreenState extends State<AddVisitScreen> {
             lastDate: DateTime.now(),
             onChanged: (d) => setState(() => _date = d),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
+          _templatePicker(context),
+          const SizedBox(height: 18),
           TextField(
             controller: _complaint,
             decoration: const InputDecoration(labelText: 'Complaint'),

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/pet.dart';
+import '../../core/models/clinic.dart';
 import '../../core/routing/routes.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -130,6 +131,43 @@ class _Header extends StatelessWidget {
                             pet.sex),
                     ],
                   ),
+                  // The treating clinic, so an owner always knows who holds
+                  // their pet's records. Loaded separately and silently absent
+                  // for a pet not yet registered at a clinic.
+                  if (pet.clinicId != null) ...[
+                    const SizedBox(height: 10),
+                    FutureBuilder<Clinic?>(
+                      future: context.read<FirestoreService>().getClinic(pet.clinicId!),
+                      builder: (context, snap) {
+                        final clinic = snap.data;
+                        if (clinic == null || clinic.name.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Row(
+                          children: [
+                            Icon(Icons.local_hospital_outlined,
+                                size: 15,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Cared for by ${clinic.name}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

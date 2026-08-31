@@ -8,6 +8,7 @@ import '../../core/routing/routes.dart';
 import '../../core/services/analytics_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/state/auth_controller.dart';
+import '../../core/constants/clinical_presets.dart';
 import '../../shared/widgets/common.dart';
 
 /// Add a medication; the system computes nextDoseAt + active (spec 6.7).
@@ -83,9 +84,50 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
         padding: const EdgeInsets.all(20),
         children: [
           if (widget.isOwner) const SelfReportNotice(),
-          TextField(
-            controller: _drug,
-            decoration: const InputDecoration(labelText: 'Drug name'),
+          // Autocomplete over a common-drug list, but free text still wins:
+          // anything typed is kept verbatim, so an unlisted drug is no harder
+          // to enter than before.
+          Autocomplete<String>(
+            optionsBuilder: (v) => DrugNames.matching(v.text),
+            onSelected: (v) => _drug.text = v,
+            fieldViewBuilder: (context, controller, focusNode, onSubmitted) {
+              // Keep the shared controller in step with the field the
+              // Autocomplete owns, so _save() always sees what is on screen.
+              controller.addListener(() => _drug.text = controller.text);
+              return TextField(
+                controller: controller,
+                focusNode: focusNode,
+                onSubmitted: (_) => onSubmitted(),
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Drug name',
+                  hintText: 'Start typing — e.g. Amox…',
+                  prefixIcon: Icon(Icons.medication_outlined),
+                ),
+              );
+            },
+            optionsViewBuilder: (context, onSelected, options) => Align(
+              alignment: Alignment.topLeft,
+              child: Material(
+                elevation: 3,
+                borderRadius: BorderRadius.circular(12),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260, maxWidth: 420),
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    children: [
+                      for (final o in options)
+                        ListTile(
+                          dense: true,
+                          title: Text(o),
+                          onTap: () => onSelected(o),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           TextField(

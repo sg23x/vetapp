@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/i18n/strings.dart';
 import '../../core/constants/app_copy.dart';
 import '../../core/models/pet.dart';
 import '../../core/routing/routes.dart';
@@ -56,7 +57,7 @@ class HomeScreen extends StatelessWidget {
                 if (pets.isEmpty) {
                   return EmptyView(
                     icon: Icons.pets,
-                    message: 'No pets yet.\nAdd your first pet to get started.',
+                    message: L.of(context).t('pets.empty'),
                     action: FilledButton.icon(
                       onPressed: () => context.push(Routes.addPet),
                       icon: const Icon(Icons.add),

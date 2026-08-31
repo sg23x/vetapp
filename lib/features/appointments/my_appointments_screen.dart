@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/i18n/strings.dart';
 import '../../core/constants/analytics_events.dart';
 import '../../core/models/appointment.dart';
 import '../../core/models/teleconsultation.dart';
@@ -21,7 +22,7 @@ class MyAppointmentsScreen extends StatelessWidget {
     final db = context.read<FirestoreService>();
     final uid = context.watch<AuthController>().user?.uid;
     return Scaffold(
-      appBar: AppBar(title: const Text('My Appointments')),
+      appBar: AppBar(title: Text(L.of(context).t('appt.title'))),
       body: uid == null
           ? const LoadingView()
           : StreamBuilder<List<Appointment>>(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -12,7 +13,9 @@ import 'core/services/firestore_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/pet_id_cache.dart';
 import 'core/services/storage_service.dart';
+import 'core/i18n/strings.dart';
 import 'core/state/auth_controller.dart';
+import 'core/state/locale_controller.dart';
 import 'core/theme/app_theme.dart';
 import 'features/appointments/book_appointment_screen.dart';
 import 'features/appointments/my_appointments_screen.dart';
@@ -22,11 +25,16 @@ import 'features/auth/clinic_register_screen.dart';
 import 'features/auth/consent_screen.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/otp_screen.dart';
+import 'features/admin/admin_accounts_screen.dart';
+import 'features/admin/admin_audit_screen.dart';
+import 'features/admin/blocked_screen.dart';
 import 'features/auth/vet_login_screen.dart';
+import 'features/legal/legal_screen.dart';
 import 'features/second_opinion/vet_second_opinion_detail_screen.dart';
 import 'features/second_opinion/vet_second_opinion_screen.dart';
 import 'features/owner/health_record_screen.dart';
 import 'features/owner/home_screen.dart';
+import 'features/owner/onboarding_screen.dart';
 import 'features/owner/pet_dashboard_screen.dart';
 import 'features/owner/pet_form_screen.dart';
 import 'features/owner/settings_screen.dart';
@@ -38,9 +46,12 @@ import 'features/vet/add_deworming_screen.dart';
 import 'features/vet/add_medication_screen.dart';
 import 'features/vet/add_vaccination_screen.dart';
 import 'features/vet/add_visit_screen.dart';
+import 'features/vet/clinic_setup_screen.dart';
+import 'features/vet/clinic_team_screen.dart';
 import 'features/vet/vet_home_screen.dart';
 import 'features/vet/vet_pet_record_screen.dart';
 import 'shared/widgets/common.dart';
+import 'shared/widgets/feedback_button.dart';
 
 class PetHealthApp extends StatefulWidget {
   const PetHealthApp({super.key});
@@ -56,6 +67,7 @@ class _PetHealthAppState extends State<PetHealthApp> {
   late final NotificationService _notifications;
   late final PetIdCache _cache;
   late final AuthController _authController;
+  late final LocaleController _localeController;
   late final GoRouter _router;
   bool _tokenRegistered = false;
 
@@ -69,6 +81,7 @@ class _PetHealthAppState extends State<PetHealthApp> {
     _notifications = NotificationService();
     _cache = PetIdCache();
     _authController = AuthController(auth: _authService, db: _db);
+    _localeController = LocaleController()..load();
     _router = _buildRouter(_authController, _analytics);
     _authController.addListener(_maybeRegisterToken);
     _init();
@@ -79,8 +92,11 @@ class _PetHealthAppState extends State<PetHealthApp> {
     await _notifications.initTapHandling((msg) {
       _analytics.log(AnalyticsEvents.reminderNotificationTapped);
       final petId = msg.data['petId'];
+      // 'book' (vaccination / deworming / checkup due) opens booking so the
+      // reminder can convert; 'record' (a dose due at home) opens the record.
+      final target = msg.data['target'] as String? ?? 'book';
       if (petId is String && petId.isNotEmpty) {
-        _openPetWhenReady(petId);
+        _openPetWhenReady(petId, target: target);
       }
     });
     _notifications.onForegroundMessage.listen((_) {
@@ -91,15 +107,18 @@ class _PetHealthAppState extends State<PetHealthApp> {
   /// Navigates to a pet's health record from a notification tap. On a cold
   /// start the auth/role may still be resolving, and the router would rewrite
   /// the push to /splash → /home; defer until an owner session is ready.
-  void _openPetWhenReady(String petId) {
+  void _openPetWhenReady(String petId, {String target = 'book'}) {
+    String path() => target == 'record'
+        ? Routes.health(petId)
+        : Routes.bookAppointment(petId);
     if (!_authController.loading && _authController.isOwner) {
-      _router.push(Routes.health(petId));
+      _router.push(path());
       return;
     }
     void listener() {
       if (_authController.loading) return;
       _authController.removeListener(listener);
-      if (_authController.isOwner) _router.push(Routes.health(petId));
+      if (_authController.isOwner) _router.push(path());
     }
 
     _authController.addListener(listener);
@@ -138,6 +157,7 @@ class _PetHealthAppState extends State<PetHealthApp> {
   void dispose() {
     _authController.removeListener(_maybeRegisterToken);
     _authController.dispose();
+    _localeController.dispose();
     super.dispose();
   }
 
@@ -152,13 +172,28 @@ class _PetHealthAppState extends State<PetHealthApp> {
         Provider<NotificationService>.value(value: _notifications),
         Provider<PetIdCache>.value(value: _cache),
         ChangeNotifierProvider<AuthController>.value(value: _authController),
+        ChangeNotifierProvider<LocaleController>.value(
+            value: _localeController),
       ],
-      child: MaterialApp.router(
-        title: 'Pet Health',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        routerConfig: _router,
+      // Watching the locale here rebuilds the whole app when the language
+      // changes, which is what makes the toggle take effect immediately
+      // rather than on next launch.
+      child: Consumer<LocaleController>(
+        builder: (context, localeCtrl, _) => MaterialApp.router(
+          title: 'Pet Health',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          locale: localeCtrl.locale,
+          supportedLocales: L.supported,
+          localizationsDelegates: const [
+            LDelegate(),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          routerConfig: _router,
+        ),
       ),
     );
   }
@@ -172,8 +207,9 @@ GoRouter _buildRouter(AuthController auth, AnalyticsService analytics) {
     redirect: (context, state) {
       final loc = state.matchedLocation;
 
-      // Public Pet ID card is always accessible, no auth.
-      if (loc.startsWith('/id/')) return null;
+      // Public Pet ID card and the legal pages are always accessible, no auth
+      // — the consent screen links to them before anyone has signed in.
+      if (loc.startsWith('/id/') || loc.startsWith('/legal/')) return null;
 
       // Clinic registration signs the user in mid-flow; hold all redirects
       // until it finishes writing the staff/clinic docs and resolves the role.
@@ -186,6 +222,7 @@ GoRouter _buildRouter(AuthController auth, AnalyticsService analytics) {
       // A signed-in staff user is only "in" the vet panel on real vet routes,
       // not on /vet-login (which startsWith('/vet') would wrongly match).
       final inVetPanel = loc == Routes.vetHome || loc.startsWith('/vet/');
+      final inAdmin = loc.startsWith('/admin');
 
       // While auth resolves (or a resolution failure is awaiting retry), park
       // on /splash but remember where the user was headed (a deep link / web
@@ -217,6 +254,22 @@ GoRouter _buildRouter(AuthController auth, AnalyticsService analytics) {
       if (!auth.isSignedIn) {
         return loggingIn ? null : Routes.login;
       }
+      // A blocked account gets one screen explaining why. Admins are never
+      // blockable, so this can never lock out the account that lifts blocks.
+      if (auth.isBlocked) {
+        return loc == Routes.blocked ? null : Routes.blocked;
+      }
+      // Landed on /blocked but no longer blocked — send them where they belong.
+      if (loc == Routes.blocked) {
+        return auth.isAdmin
+            ? Routes.adminAudit
+            : (auth.isStaff ? Routes.vetHome : Routes.home);
+      }
+      if (auth.isAdmin) {
+        // Admins hold staff-level write access, so the vet panel is theirs too.
+        if (inAdmin || inVetPanel) return null;
+        return Routes.adminAudit;
+      }
       if (auth.isStaff) {
         if (inVetPanel) return null;
         final target = restore(Routes.vetHome);
@@ -226,11 +279,14 @@ GoRouter _buildRouter(AuthController auth, AnalyticsService analytics) {
       if (auth.needsConsent) {
         return loc == Routes.consent ? null : Routes.consent;
       }
+      // The intro is a one-time stop after consent; the screen itself decides
+      // when it is finished, so the router just lets it be.
+      if (loc == Routes.onboarding) return null;
       if (loc == Routes.splash || loggingIn || loc == Routes.consent) {
         final target = restore(Routes.home);
         return target.startsWith('/vet') ? Routes.home : target;
       }
-      if (loc.startsWith('/vet')) return Routes.home;
+      if (loc.startsWith('/vet') || inAdmin) return Routes.home;
       return null;
     },
     routes: [
@@ -252,6 +308,26 @@ GoRouter _buildRouter(AuthController auth, AnalyticsService analytics) {
           path: Routes.clinicRegister,
           builder: (_, _) => const ClinicRegisterScreen()),
       GoRoute(path: Routes.consent, builder: (_, _) => const ConsentScreen()),
+      GoRoute(
+          path: Routes.privacyPolicy,
+          builder: (_, _) => const LegalScreen(privacy: true)),
+      GoRoute(
+          path: Routes.terms,
+          builder: (_, _) => const LegalScreen(privacy: false)),
+      GoRoute(
+          path: Routes.onboarding,
+          builder: (_, _) => const OnboardingScreen()),
+
+      // Admin
+      GoRoute(
+          path: Routes.adminAudit, builder: (_, _) => const AdminAuditScreen()),
+      GoRoute(
+          path: Routes.adminAccounts,
+          builder: (_, _) => const AdminAccountsScreen()),
+      GoRoute(path: Routes.blocked, builder: (_, _) => const BlockedScreen()),
+      GoRoute(
+          path: Routes.adminFeedback,
+          builder: (_, _) => const AdminFeedbackScreen()),
 
       // Owner
       GoRoute(path: Routes.home, builder: (_, _) => const HomeScreen()),
@@ -316,6 +392,10 @@ GoRouter _buildRouter(AuthController auth, AnalyticsService analytics) {
 
       // Vet panel
       GoRoute(path: Routes.vetHome, builder: (_, _) => const VetHomeScreen()),
+      GoRoute(
+          path: Routes.vetTeam, builder: (_, _) => const ClinicTeamScreen()),
+      GoRoute(
+          path: Routes.vetSetup, builder: (_, _) => const ClinicSetupScreen()),
       GoRoute(
           path: Routes.vetAppointments,
           builder: (_, _) => const VetAppointmentsScreen()),

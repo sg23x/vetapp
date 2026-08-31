@@ -10,6 +10,7 @@ class Deworming {
   final String? vetId;
   final String source; // 'vet' | 'owner'
   final bool verified;
+  final String? clinicId;
 
   const Deworming({
     required this.dewormingId,
@@ -19,6 +20,7 @@ class Deworming {
     this.vetId,
     this.source = 'vet',
     this.verified = true,
+    this.clinicId,
   });
 
   bool get isOwnerReported => source == 'owner';
@@ -36,6 +38,7 @@ class Deworming {
       vetId: d['vetId'],
       source: d['source'] ?? 'vet',
       verified: d['verified'] ?? true,
+      clinicId: d['clinicId'],
     );
   }
 
@@ -46,5 +49,6 @@ class Deworming {
         'vetId': vetId,
         'source': source,
         'verified': verified,
+        'clinicId': clinicId,
       };
 }

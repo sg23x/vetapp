@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/i18n/strings.dart';
 import '../../core/constants/app_copy.dart';
 import '../../core/routing/routes.dart';
 import '../../core/services/auth_service.dart';
@@ -130,7 +131,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('Sign in with your phone',
+                            Text(L.of(context).t('login.title'),
                                 style:
                                     Theme.of(context).textTheme.titleMedium),
                             const SizedBox(height: 14),
@@ -177,7 +178,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       onPressed: () => context.push(Routes.vetLogin),
                       icon: const Icon(Icons.medical_services_outlined,
                           size: 18),
-                      label: const Text('Clinic staff? Log in here'),
+                      label: Text(L.of(context).t('login.staffLink')),
                     ),
                   ),
                 ],

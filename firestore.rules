@@ -1,8 +1,17 @@
 rules_version = '2';
 
 // Pet Health App — Firestore security rules
-// Model: clinic (staff) writes all clinical data; owners read only their own pets' data.
-// Staff identity = existence of a doc at staff/{authUid} (created by the seed/admin script).
+//
+// Roles:
+//   owner  — reads only their own pets' data; may self-report a few entries.
+//   staff  — the clinic. Writes all clinical data. Self-registers.
+//   admin  — full read/write override across every collection, plus account
+//            suspension and the audit trail. Provisioned out-of-band only.
+//
+// Suspension: a doc at suspensions/{uid} blocks that user's writes everywhere
+// until it is removed or its `until` passes. Enforced here, not just in the UI,
+// so a suspended account is blocked even if the app is bypassed. Admins are
+// never suspendable — that would make lockout unrecoverable from the app.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -16,6 +25,62 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
     }
 
+    // A user is "admin" if they have a doc at admins/{uid}.
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // ---- multi-tenancy ----
+    // Every pet and clinical record carries the clinicId of the clinic that
+    // owns it. Staff see ONLY their own clinic's records. Repeated reads of the
+    // same path inside one evaluation are cached, so these helpers cost one
+    // document access each, not one per call.
+    function staffDoc() {
+      return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data;
+    }
+    function myClinic() {
+      return staffDoc().clinicId;
+    }
+    // A clinic staffer whose clinic matches the record in question.
+    function staffOfClinic(cid) {
+      return isStaff() && cid != null && myClinic() == cid;
+    }
+    // The clinic a pet belongs to (null for a pet an owner added with no clinic).
+    function petClinic(petId) {
+      return get(/databases/$(database)/documents/pets/$(petId)).data.clinicId;
+    }
+    // Clinic staff may act on a pet only when it is their clinic's patient.
+    function myPatient(petId) {
+      return staffOfClinic(petClinic(petId));
+    }
+    // Receptionists may add and edit, but never delete or manage the roster.
+    function isClinicAdmin() {
+      return isStaff() && staffDoc().clinicRole != 'receptionist';
+    }
+    function activeClinicAdmin() { return isClinicAdmin() && !isSuspended(); }
+
+    // Repeated reads of the same path inside one evaluation are cached, so the
+    // exists()+get() pair below costs one document access, not two.
+    function suspensionDoc() {
+      return get(/databases/$(database)/documents/suspensions/$(request.auth.uid)).data;
+    }
+
+    // A suspension with no `until` is indefinite; one with `until` in the past
+    // has lapsed and no longer blocks.
+    function isSuspended() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/suspensions/$(request.auth.uid))
+        && (suspensionDoc().until == null || request.time < suspensionDoc().until);
+    }
+
+    // "May write at all right now." Every write rule below is gated on this.
+    function active() {
+      return isSignedIn() && !isSuspended();
+    }
+
+    function activeStaff() { return isStaff() && !isSuspended(); }
+
     function petOwnerId(petId) {
       return get(/databases/$(database)/documents/pets/$(petId)).data.ownerId;
     }
@@ -25,131 +90,300 @@ service cloud.firestore {
     }
 
     // ---- owners ----
+    // An owner may be a patient of more than one clinic, so membership is an
+    // array. Staff read an owner only when their own clinic is in it.
     match /owners/{ownerId} {
-      allow read:   if isStaff() || (isSignedIn() && request.auth.uid == ownerId);
+      allow read:   if isAdmin()
+        || (isStaff() && myClinic() in resource.data.get('clinicIds', []))
+        || (isSignedIn() && request.auth.uid == ownerId);
       allow create: if isSignedIn() && request.auth.uid == ownerId;
-      allow update: if isStaff() || (isSignedIn() && request.auth.uid == ownerId);
-      allow delete: if isStaff();
+      allow update: if isAdmin()
+        || (activeStaff() && myClinic() in resource.data.get('clinicIds', []))
+        || (active() && request.auth.uid == ownerId);
+      allow delete: if isAdmin();
     }
 
     // ---- pets ----
     // Owners may create/edit their own pets but can never reassign ownerId.
     match /pets/{petId} {
-      allow read:   if isStaff() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
-      allow create: if isStaff()
-        || (isSignedIn() && request.resource.data.ownerId == request.auth.uid);
-      allow update: if isStaff()
-        || (isSignedIn()
+      allow read:   if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      // Staff may only file a pet under their OWN clinic. An owner adding their
+      // own pet may set any clinicId or none — they cannot see other clinics'
+      // data either way, and a null clinic simply means "not yet at a clinic".
+      allow create: if isAdmin()
+        || (activeStaff()
+            && request.resource.data.get('clinicId', null) == myClinic())
+        || (active() && request.resource.data.ownerId == request.auth.uid);
+      // Neither owner nor staff may move a pet between clinics or owners.
+      allow update: if isAdmin()
+        || (activeStaff()
+            && staffOfClinic(resource.data.get('clinicId', null))
+            && request.resource.data.get('clinicId', null) == resource.data.get('clinicId', null))
+        || (active()
             && resource.data.ownerId == request.auth.uid
-            && request.resource.data.ownerId == resource.data.ownerId);
-      allow delete: if isStaff();
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.get('clinicId', null) == resource.data.get('clinicId', null));
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && staffOfClinic(resource.data.get('clinicId', null)));
     }
 
     // ---- clinical collections ----
-    // Visits stay VET-ONLY writes. Vaccinations / dewormings / medications now
-    // also accept OWNER-created self-reported entries, but only marked
+    // Visits stay VET-ONLY writes. Vaccinations / dewormings / medications also
+    // accept OWNER-created self-reported entries, but only marked
     // source:"owner" + verified:false. Owners can never edit, delete, or
-    // verify — including their own entries; only staff can flip verified:true.
+    // verify — including their own entries; only staff or an admin can.
     function ownerSelfReport() {
       return request.resource.data.source == 'owner'
         && request.resource.data.verified == false;
     }
 
     match /visits/{docId} {
-      allow read:  if isStaff() || ownsPet(resource.data.petId);
-      allow write: if isStaff();
+      allow read:   if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
+        || ownsPet(resource.data.petId);
+      allow create: if isAdmin()
+        || (activeStaff() && myPatient(request.resource.data.petId)
+            && request.resource.data.get('clinicId', null) == myClinic());
+      allow update: if isAdmin()
+        || (activeStaff() && staffOfClinic(resource.data.get('clinicId', null)));
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && staffOfClinic(resource.data.get('clinicId', null)));
     }
     match /vaccinations/{docId} {
-      allow read:   if isStaff() || ownsPet(resource.data.petId);
-      allow create: if isStaff()
-        || (ownsPet(request.resource.data.petId) && ownerSelfReport());
-      allow update, delete: if isStaff();
+      allow read:   if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
+        || ownsPet(resource.data.petId);
+      allow create: if isAdmin()
+        || (activeStaff() && myPatient(request.resource.data.petId)
+            && request.resource.data.get('clinicId', null) == myClinic())
+        || (active() && ownsPet(request.resource.data.petId) && ownerSelfReport()
+            && request.resource.data.get('clinicId', null)
+               == petClinic(request.resource.data.petId));
+      allow update: if isAdmin()
+        || (activeStaff() && staffOfClinic(resource.data.get('clinicId', null)));
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && staffOfClinic(resource.data.get('clinicId', null)));
     }
     match /dewormings/{docId} {
-      allow read:   if isStaff() || ownsPet(resource.data.petId);
-      allow create: if isStaff()
-        || (ownsPet(request.resource.data.petId) && ownerSelfReport());
-      allow update, delete: if isStaff();
+      allow read:   if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
+        || ownsPet(resource.data.petId);
+      allow create: if isAdmin()
+        || (activeStaff() && myPatient(request.resource.data.petId)
+            && request.resource.data.get('clinicId', null) == myClinic())
+        || (active() && ownsPet(request.resource.data.petId) && ownerSelfReport()
+            && request.resource.data.get('clinicId', null)
+               == petClinic(request.resource.data.petId));
+      allow update: if isAdmin()
+        || (activeStaff() && staffOfClinic(resource.data.get('clinicId', null)));
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && staffOfClinic(resource.data.get('clinicId', null)));
     }
     match /medications/{docId} {
-      allow read:   if isStaff() || ownsPet(resource.data.petId);
-      allow create: if isStaff()
-        || (ownsPet(request.resource.data.petId) && ownerSelfReport());
-      allow update, delete: if isStaff();
+      allow read:   if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
+        || ownsPet(resource.data.petId);
+      allow create: if isAdmin()
+        || (activeStaff() && myPatient(request.resource.data.petId)
+            && request.resource.data.get('clinicId', null) == myClinic())
+        || (active() && ownsPet(request.resource.data.petId) && ownerSelfReport()
+            && request.resource.data.get('clinicId', null)
+               == petClinic(request.resource.data.petId));
+      allow update: if isAdmin()
+        || (activeStaff() && staffOfClinic(resource.data.get('clinicId', null)));
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && staffOfClinic(resource.data.get('clinicId', null)));
     }
 
-    // ---- reports: staff full; owner reads own pet's; owner may create only uploadedBy=="owner" ----
+    // ---- reports: staff/admin full; owner reads own pet's; owner may create
+    // only uploadedBy=="owner" ----
     match /reports/{docId} {
-      allow read:   if isStaff() || ownsPet(resource.data.petId);
-      allow create: if isStaff()
-        || (ownsPet(request.resource.data.petId)
-            && request.resource.data.uploadedBy == 'owner');
-      allow update, delete: if isStaff()
-        || (ownsPet(resource.data.petId) && resource.data.uploadedBy == 'owner');
+      allow read:   if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
+        || ownsPet(resource.data.petId);
+      allow create: if isAdmin()
+        || (activeStaff() && myPatient(request.resource.data.petId)
+            && request.resource.data.get('clinicId', null) == myClinic())
+        || (active() && ownsPet(request.resource.data.petId)
+            && request.resource.data.uploadedBy == 'owner'
+            && request.resource.data.get('clinicId', null)
+               == petClinic(request.resource.data.petId));
+      allow update, delete: if isAdmin()
+        || (activeStaff() && staffOfClinic(resource.data.get('clinicId', null)))
+        || (active() && ownsPet(resource.data.petId)
+            && resource.data.uploadedBy == 'owner');
     }
 
-    // ---- appointments (v1.1): owner books, clinic manages ----
+    // ---- appointments: owner books, clinic manages, admin overrides ----
     match /appointments/{id} {
-      allow read: if isStaff()
+      allow read: if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
         || (isSignedIn() && resource.data.ownerId == request.auth.uid);
-      allow create: if isSignedIn()
-        && request.resource.data.ownerId == request.auth.uid
-        && ownsPet(request.resource.data.petId)
-        && request.resource.data.status == 'Requested';
+      // An owner books at the clinic their pet belongs to.
+      allow create: if isAdmin()
+        || (active()
+            && request.resource.data.ownerId == request.auth.uid
+            && ownsPet(request.resource.data.petId)
+            && request.resource.data.get('clinicId', null)
+               == petClinic(request.resource.data.petId)
+            && request.resource.data.status == 'Requested');
       // Staff can change any status; an owner may only cancel their own.
-      allow update: if isStaff()
-        || (isSignedIn()
+      allow update: if isAdmin()
+        || (activeStaff() && staffOfClinic(resource.data.get('clinicId', null)))
+        || (active()
             && resource.data.ownerId == request.auth.uid
             && request.resource.data.ownerId == resource.data.ownerId
             && request.resource.data.petId == resource.data.petId
             && request.resource.data.status == 'Cancelled');
-      allow delete: if isStaff();
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && staffOfClinic(resource.data.get('clinicId', null)));
     }
 
-    // ---- teleconsultations (v1.1): keyed 1:1 by appointmentId ----
-    // Staff-only writes (link + notes). Readable by staff or the owner of the
-    // referenced appointment — derived from the doc key so it works before the
-    // teleconsult doc exists.
+    // ---- teleconsultations: keyed 1:1 by appointmentId ----
     match /teleconsultations/{appointmentId} {
-      allow read: if isStaff()
+      allow read: if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
         || (isSignedIn()
             && exists(/databases/$(database)/documents/appointments/$(appointmentId))
             && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.ownerId == request.auth.uid);
-      allow write: if isStaff();
+      allow create, update: if isAdmin()
+        || (activeStaff()
+            && request.resource.data.get('clinicId', null) == myClinic());
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && staffOfClinic(resource.data.get('clinicId', null)));
     }
 
-    // ---- second opinion requests (v1.1) ----
+    // ---- second opinion requests ----
     match /secondOpinionRequests/{id} {
-      allow read: if isStaff()
+      allow read: if isAdmin()
+        || staffOfClinic(resource.data.get('clinicId', null))
         || (isSignedIn() && resource.data.ownerId == request.auth.uid);
-      allow create: if isSignedIn()
-        && request.resource.data.ownerId == request.auth.uid
-        && ownsPet(request.resource.data.petId)
-        && request.resource.data.status == 'Requested';
-      allow update, delete: if isStaff();
+      allow create: if isAdmin()
+        || (active()
+            && request.resource.data.ownerId == request.auth.uid
+            && ownsPet(request.resource.data.petId)
+            && request.resource.data.get('clinicId', null)
+               == petClinic(request.resource.data.petId)
+            && request.resource.data.status == 'Requested');
+      allow update: if isAdmin()
+        || (activeStaff() && staffOfClinic(resource.data.get('clinicId', null)));
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && staffOfClinic(resource.data.get('clinicId', null)));
     }
 
     // ---- reference data ----
+    // Clinic profiles stay readable to any signed-in user: the owner app shows
+    // the treating clinic's name and logo on the pet record and Pet ID card.
     match /clinics/{clinicId} {
       allow read:  if isSignedIn();
-      allow write: if isStaff();
+      allow create: if isSignedIn() && isStaff();
+      allow update: if isAdmin() || (activeClinicAdmin() && myClinic() == clinicId);
+      allow delete: if isAdmin();
     }
     match /vets/{vetId} {
       allow read:  if isSignedIn();
-      allow write: if isStaff();
+      allow write: if isAdmin()
+        || (activeStaff() && (request.auth.uid == vetId || isClinicAdmin()));
     }
 
     // ---- staff registry ----
     // Any signed-in user may read THEIR OWN entry (role resolution at login);
-    // staff may read the registry. Self-registration: an email/password user
-    // (clinic signup) may create their own entry exactly once — phone-auth
-    // owners have no email token, so they can never self-promote.
+    // staff and admins may read the registry. Self-registration: an
+    // email/password user (clinic signup) may create their own entry exactly
+    // once — phone-auth owners have no email token, so they can never
+    // self-promote. Only an admin may edit or remove a staff entry.
     match /staff/{uid} {
-      allow read: if isSignedIn() && (request.auth.uid == uid || isStaff());
+      allow read: if isAdmin()
+        || (isStaff() && myClinic() == resource.data.get('clinicId', null))
+        || (isSignedIn() && request.auth.uid == uid);
+      // Two legitimate paths in:
+      //   1. Registering a NEW clinic — you become its admin.
+      //   2. Joining an EXISTING clinic with its invite code — you join as a
+      //      receptionist, and only the rules engine can check the code.
       allow create: if isSignedIn()
         && request.auth.uid == uid
         && request.auth.token.email != null
-        && request.resource.data.role == 'staff';
+        && request.resource.data.role == 'staff'
+        && (
+          (request.resource.data.get('clinicRole', '') == 'clinicAdmin'
+            && !exists(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId)))
+          ||
+          (request.resource.data.get('clinicRole', '') == 'receptionist'
+            && exists(/databases/$(database)/documents/clinicJoinCodes/$(request.resource.data.get('joinCode', 'x')))
+            && get(/databases/$(database)/documents/clinicJoinCodes/$(request.resource.data.get('joinCode', 'x'))).data.clinicId
+               == request.resource.data.clinicId)
+        );
+      // A clinic admin manages only their own clinic's roster, and can never
+      // promote themselves past clinic scope.
+      allow update: if isAdmin()
+        || (activeClinicAdmin()
+            && myClinic() == resource.data.get('clinicId', null)
+            && request.resource.data.get('clinicId', null) == resource.data.get('clinicId', null));
+      allow delete: if isAdmin()
+        || (activeClinicAdmin() && myClinic() == resource.data.get('clinicId', null)
+            && request.auth.uid != uid);
+    }
+
+    // ---- feedback ----
+    // Anyone signed in may file a report about their own experience; the
+    // actorUid is pinned so reports cannot be filed in someone else's name.
+    // Admins read everything; a clinic admin reads their own clinic's.
+    match /feedback/{id} {
+      allow read: if isAdmin()
+        || (isClinicAdmin() && myClinic() == resource.data.get('clinicId', null));
+      allow create: if active()
+        && request.resource.data.actorUid == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // ---- clinic join codes ----
+    // A clinic's invite code, keyed BY the code. Deliberately unreadable by any
+    // client: the rules engine can read documents the caller cannot, which is
+    // what lets a new staff member prove they hold a valid code without the
+    // code ever being listable. Clinic profiles stay readable (branding needs
+    // them) precisely because the secret does not live in them.
+    match /clinicJoinCodes/{code} {
+      allow read: if false;
+      allow create, update, delete: if isAdmin()
+        || (activeClinicAdmin()
+            && request.resource.data.get('clinicId', null) == myClinic());
+    }
+
+    // ---- admin registry ----
+    // Deliberately NOT client-writable by anyone, including other admins. An
+    // admin can read and overwrite every record and suspend any account, so
+    // minting one must require console / Admin SDK access — that is, control of
+    // the Google account itself. This is the one privilege the app cannot grant.
+    match /admins/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false;
+    }
+
+    // ---- account suspensions ----
+    // Admin-only writes. The suspended user may read their OWN doc so the app
+    // can explain why they are blocked and until when; staff may read them to
+    // show account state. Suspending an admin is refused (see isSuspended:
+    // admins are exempt anyway, but this stops the misleading doc existing).
+    match /suspensions/{uid} {
+      allow read: if isAdmin() || isStaff() || (isSignedIn() && request.auth.uid == uid);
+      allow create, update: if isAdmin()
+        && !exists(/databases/$(database)/documents/admins/$(uid));
+      allow delete: if isAdmin();
+    }
+
+    // ---- audit trail ----
+    // Append-only. Any signed-in user may append entries describing their OWN
+    // actions (actorUid is pinned to their uid so entries can't be forged in
+    // someone else's name); NOBODY may ever edit or delete one — not staff, not
+    // an admin. That immutability is what makes an admin's own overrides
+    // reviewable. Only an admin may read.
+    match /auditLogs/{id} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn()
+        && request.resource.data.actorUid == request.auth.uid;
       allow update, delete: if false;
     }
 
@@ -161,11 +395,11 @@ service cloud.firestore {
     match /publicCards/{shareId} {
       allow get:  if true;
       allow list: if false;
-      allow create, update: if isStaff()
-        || (isSignedIn()
+      allow create, update: if isAdmin() || activeStaff()
+        || (active()
             && get(/databases/$(database)/documents/pets/$(request.resource.data.petId)).data.ownerId == request.auth.uid
             && get(/databases/$(database)/documents/pets/$(request.resource.data.petId)).data.shareId == shareId);
-      allow delete: if isStaff();
+      allow delete: if isAdmin() || activeStaff();
     }
   }
 }

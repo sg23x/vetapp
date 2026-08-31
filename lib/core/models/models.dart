@@ -1,4 +1,7 @@
 // Barrel export for all data models.
+export 'audit_log.dart';
+export 'suspension.dart';
+export 'staff_member.dart';
 export 'weight_entry.dart';
 export 'owner.dart';
 export 'pet.dart';

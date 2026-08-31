@@ -22,13 +22,19 @@ class AppCopy {
       'time by contacting your clinic.';
   static const consentAgree = 'I Agree';
 
-  // Hosted legal pages — replace before Play Store / App Store submission.
-  static const privacyPolicyUrl = 'https://example.com/privacy';
-  static const termsUrl = 'https://example.com/terms';
+  // Legal pages are served in-app (see features/legal), so the consent screen
+  // can never link somewhere that does not exist. If you later host them on a
+  // marketing site, point these at those URLs and the app will open them there.
+  static const privacyPolicyUrl = '/legal/privacy';
+  static const termsUrl = '/legal/terms';
+
+  /// DPDP requires a named contact for data questions and deletion requests.
+  /// Replace with a real, monitored address before launch.
+  static const grievanceEmail = 'privacy@vetremedies.example';
 
   // Public share link base (the shareId is appended). Served by the Flutter
   // web app on Firebase Hosting (route /id/:shareId).
-  static const publicCardBaseUrl = 'https://vetapp-21c6d.web.app/id';
+  static const publicCardBaseUrl = 'https://vetapp-bharat.web.app/id';
 }
 
 /// Dropdown option lists used across owner + vet forms.

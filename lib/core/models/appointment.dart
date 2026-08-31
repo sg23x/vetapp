@@ -11,6 +11,7 @@ class Appointment {
   final DateTime? requestedSlot;
   final String status; // Requested | Confirmed | Completed | Cancelled
   final String reason;
+  final String? clinicId;
   final DateTime? createdAt;
 
   const Appointment({
@@ -23,6 +24,7 @@ class Appointment {
     this.status = 'Requested',
     this.reason = '',
     this.createdAt,
+    this.clinicId,
   });
 
   static const typeInPerson = 'In-person';
@@ -46,6 +48,7 @@ class Appointment {
       status: d['status'] ?? 'Requested',
       reason: d['reason'] ?? '',
       createdAt: tsToDate(d['createdAt']),
+      clinicId: d['clinicId'],
     );
   }
 
@@ -57,6 +60,7 @@ class Appointment {
         'requestedSlot': dateToTs(requestedSlot),
         'status': status,
         'reason': reason,
+        'clinicId': clinicId,
         'createdAt': dateToTs(createdAt),
       };
 }

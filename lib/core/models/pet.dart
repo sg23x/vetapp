@@ -15,6 +15,7 @@ class Pet {
   final String? microchipNumber;
   final String? rabiesTagNumber;
   final String? shareId; // token for public Pet ID link / QR
+  final String? clinicId; // the clinic this pet is a patient of
   final List<WeightEntry> weightLog;
   final DateTime? createdAt;
 
@@ -30,6 +31,7 @@ class Pet {
     this.microchipNumber,
     this.rabiesTagNumber,
     this.shareId,
+    this.clinicId,
     this.weightLog = const [],
     this.createdAt,
   });
@@ -48,6 +50,7 @@ class Pet {
       microchipNumber: d['microchipNumber'],
       rabiesTagNumber: d['rabiesTagNumber'],
       shareId: d['shareId'],
+      clinicId: d['clinicId'],
       weightLog: ((d['weightLog'] as List<dynamic>?) ?? [])
           .map((e) => WeightEntry.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
@@ -66,6 +69,7 @@ class Pet {
         'microchipNumber': microchipNumber,
         'rabiesTagNumber': rabiesTagNumber,
         'shareId': shareId,
+        'clinicId': clinicId,
         'weightLog': weightLog.map((e) => e.toMap()).toList(),
         'createdAt': dateToTs(createdAt),
       };
@@ -97,6 +101,7 @@ class Pet {
     String? microchipNumber,
     String? rabiesTagNumber,
     String? shareId,
+    String? clinicId,
     List<WeightEntry>? weightLog,
   }) =>
       Pet(
@@ -111,6 +116,7 @@ class Pet {
         microchipNumber: microchipNumber ?? this.microchipNumber,
         rabiesTagNumber: rabiesTagNumber ?? this.rabiesTagNumber,
         shareId: shareId ?? this.shareId,
+        clinicId: clinicId ?? this.clinicId,
         weightLog: weightLog ?? this.weightLog,
         createdAt: createdAt,
       );

@@ -1,11 +1,13 @@
-// DEMO / EMULATOR values — NOT a real Firebase project.
+// Firebase config for project "vetapp-bharat".
 //
-// These are syntactically valid so Firebase.initializeApp() succeeds and the
-// app runs against the local Firebase Emulator Suite (project "demo-petapp",
-// run with --dart-define=USE_EMULATOR=true).
+// Web is configured from the app registered in the Firebase console. Android
+// and iOS have NOT been registered yet — register them in the console (or run
+// `flutterfire configure --project=vetapp-bharat`) and fill in their blocks
+// before building for mobile. They throw a clear error until then rather than
+// silently connecting with the wrong app id.
 //
-// For a REAL backend, overwrite this file:
-//     flutterfire configure --project=<your-project-id>
+// These values are not secrets: every Firebase client ships them. Access is
+// controlled by firestore.rules / storage.rules, not by hiding this file.
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
@@ -26,28 +28,24 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyAIEZ-0BOfLJoVUaEbUaJoxnQN-tbgNj5c',
-    appId: '1:377101570478:web:bc6bf44862bbac0f97783f',
-    messagingSenderId: '377101570478',
-    projectId: 'vetapp-21c6d',
-    authDomain: 'vetapp-21c6d.firebaseapp.com',
-    storageBucket: 'vetapp-21c6d.firebasestorage.app',
-    measurementId: 'G-TNNYEK2H46',
+    apiKey: 'AIzaSyBtcrp3TaQaaFB2a-T3Na9sClP3NmK-xsc',
+    appId: '1:592813931244:web:f445ca320f9e5e88e903c9',
+    messagingSenderId: '592813931244',
+    projectId: 'vetapp-bharat',
+    authDomain: 'vetapp-bharat.firebaseapp.com',
+    storageBucket: 'vetapp-bharat.firebasestorage.app',
+    measurementId: 'G-TGMN3HGRWH',
   );
 
-  static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyCaej-ArlJwqanQZP2Tvd57lAJAg4ywzJo',
-    appId: '1:377101570478:android:1e0f1d9ae44bf31d97783f',
-    messagingSenderId: '377101570478',
-    projectId: 'vetapp-21c6d',
-    storageBucket: 'vetapp-21c6d.firebasestorage.app',
-  );
-  static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyAdP3dIYeiWzI8wb7MFfVI1qaGWg6-dSLc',
-    appId: '1:377101570478:ios:889feeccd92d319b97783f',
-    messagingSenderId: '377101570478',
-    projectId: 'vetapp-21c6d',
-    storageBucket: 'vetapp-21c6d.firebasestorage.app',
-    iosBundleId: 'com.soumyagupta.petapp',
-  );
+  static FirebaseOptions get android => throw UnsupportedError(
+        'Android is not registered in the vetapp-bharat Firebase project yet. '
+        'Add an Android app (package com.soumyagupta.petapp) in the Firebase '
+        'console, then run `flutterfire configure --project=vetapp-bharat`.',
+      );
+
+  static FirebaseOptions get ios => throw UnsupportedError(
+        'iOS is not registered in the vetapp-bharat Firebase project yet. '
+        'Add an iOS app (bundle id com.soumyagupta.petapp) in the Firebase '
+        'console, then run `flutterfire configure --project=vetapp-bharat`.',
+      );
 }

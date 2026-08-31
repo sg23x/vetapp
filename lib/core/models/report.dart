@@ -10,6 +10,7 @@ class Report {
   final String uploadedBy; // "owner" or "vet"
   final DateTime? date;
   final String? note; // optional, e.g. "From Dr. X, 2024" (owner uploads)
+  final String? clinicId;
 
   const Report({
     required this.reportId,
@@ -19,6 +20,7 @@ class Report {
     this.uploadedBy = 'owner',
     this.date,
     this.note,
+    this.clinicId,
   });
 
   bool get isPdf => fileUrl.toLowerCase().contains('.pdf');
@@ -33,6 +35,7 @@ class Report {
       uploadedBy: d['uploadedBy'] ?? 'owner',
       date: tsToDate(d['date']),
       note: d['note'],
+      clinicId: d['clinicId'],
     );
   }
 
@@ -43,5 +46,6 @@ class Report {
         'uploadedBy': uploadedBy,
         'date': dateToTs(date),
         'note': note,
+        'clinicId': clinicId,
       };
 }

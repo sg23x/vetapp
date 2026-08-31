@@ -7,6 +7,7 @@ class Routes {
   static const vetLogin = '/vet-login';
   static const clinicRegister = '/clinic-register';
   static const consent = '/consent';
+  static const onboarding = '/welcome';
 
   // owner
   static const home = '/home';
@@ -28,6 +29,8 @@ class Routes {
   static const vetHome = '/vet';
   static const vetAppointments = '/vet/appointments';
   static const vetSecondOpinions = '/vet/second-opinions';
+  static const vetTeam = '/vet/team';
+  static const vetSetup = '/vet/setup';
   static String vetAppointment(String id) => '/vet/appointments/$id';
   static String vetSecondOpinion(String id) => '/vet/second-opinions/$id';
   static String vetPet(String id) => '/vet/pet/$id';
@@ -36,6 +39,16 @@ class Routes {
   static String vetAddDeworming(String id) => '/vet/pet/$id/add-deworming';
   static String vetAddMedication(String id) => '/vet/pet/$id/add-medication';
   static String vetUploadReport(String id) => '/vet/pet/$id/upload-report';
+
+  // admin (audit console)
+  static const adminAudit = '/admin';
+  static const adminAccounts = '/admin/accounts';
+  static const adminFeedback = '/admin/feedback';
+  static const blocked = '/blocked';
+
+  // legal (no auth — reachable from the consent screen before sign-in)
+  static const privacyPolicy = '/legal/privacy';
+  static const terms = '/legal/terms';
 
   // public (no auth)
   static String publicCard(String shareId) => '/id/$shareId';

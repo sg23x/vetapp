@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/i18n/strings.dart';
 import '../../core/constants/analytics_events.dart';
 import '../../core/routing/routes.dart';
 import '../../core/services/analytics_service.dart';
@@ -38,7 +39,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Reminders')),
+      appBar: AppBar(title: Text(L.of(context).t('reminders.title'))),
       body: FutureBuilder<List<ReminderItem>>(
         future: _future,
         builder: (context, snap) {

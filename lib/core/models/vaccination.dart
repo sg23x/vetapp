@@ -11,6 +11,7 @@ class Vaccination {
   final String? vetId;
   final String source; // 'vet' | 'owner'
   final bool verified; // authoritative for Pet ID + reminders only when true
+  final String? clinicId;
 
   const Vaccination({
     required this.vaccinationId,
@@ -21,6 +22,7 @@ class Vaccination {
     this.vetId,
     this.source = 'vet',
     this.verified = true,
+    this.clinicId,
   });
 
   bool get isOwnerReported => source == 'owner';
@@ -40,6 +42,7 @@ class Vaccination {
       // Legacy records (pre-v1.1) were clinic-entered → authoritative.
       source: d['source'] ?? 'vet',
       verified: d['verified'] ?? true,
+      clinicId: d['clinicId'],
     );
   }
 
@@ -51,5 +54,6 @@ class Vaccination {
         'vetId': vetId,
         'source': source,
         'verified': verified,
+        'clinicId': clinicId,
       };
 }

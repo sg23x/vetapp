@@ -42,7 +42,11 @@ class _PetIdScreenState extends State<PetIdScreen> {
       final pet = await db.getPet(widget.petId);
       if (pet == null) throw StateError('Pet not found');
       final vaccinations = await db.getVaccinations(widget.petId);
-      final data = PetCardData.fromPet(pet, vaccinations);
+      // The treating clinic brands the card; a pet not yet at a clinic simply
+      // shows no clinic line.
+      final clinic =
+          pet.clinicId == null ? null : await db.getClinic(pet.clinicId!);
+      final data = PetCardData.fromPet(pet, vaccinations, clinic: clinic);
       await cache.save(widget.petId, data.toJson());
       // Heal the public share card for pets created before mirroring existed
       // (fire-and-forget; syncPublicCard never throws).
