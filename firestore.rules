@@ -331,12 +331,16 @@ service cloud.firestore {
     // actorUid is pinned so reports cannot be filed in someone else's name.
     // Admins read everything; a clinic admin reads their own clinic's.
     match /feedback/{id} {
-      allow read: if isAdmin()
-        || (isClinicAdmin() && myClinic() == resource.data.get('clinicId', null));
+      // Admin-only reads, deliberately kept as a single unconditional clause.
+      // Adding a per-clinic clause here would read resource.data, and Firestore
+      // then rejects the admin's unfiltered listing outright: for a list it
+      // evaluates the whole condition rather than short-circuiting on the
+      // clause that already grants access. If clinic admins ever need their own
+      // feedback, give them a separate clinic-scoped query and clause.
+      allow read: if isAdmin();
       allow create: if active()
         && request.resource.data.actorUid == request.auth.uid;
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
+      allow update, delete: if isAdmin();
     }
 
     // ---- clinic join codes ----
@@ -368,7 +372,10 @@ service cloud.firestore {
     // show account state. Suspending an admin is refused (see isSuspended:
     // admins are exempt anyway, but this stops the misleading doc existing).
     match /suspensions/{uid} {
-      allow read: if isAdmin() || isStaff() || (isSignedIn() && request.auth.uid == uid);
+      // Admin (the accounts console) and the blocked person themselves (so the
+      // app can explain the block). Staff previously could list every block
+      // across every clinic — a cross-tenant leak with no feature behind it.
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
       allow create, update: if isAdmin()
         && !exists(/databases/$(database)/documents/admins/$(uid));
       allow delete: if isAdmin();

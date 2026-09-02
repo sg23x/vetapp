@@ -537,9 +537,15 @@ class FirestoreService {
     String? microchipNumber,
     String? rabiesTagNumber,
   }) async {
-    // Staff file a pet under their own clinic; an owner adding a pet before
-    // visiting a clinic gets a null clinic until a clinic claims them.
-    final clinic = _actorRole == 'staff' ? _actorClinicId : null;
+    // Staff file a pet under their own clinic. An owner adding a pet inherits
+    // the clinic they already attend — otherwise the pet (and every
+    // appointment booked for it) would be invisible to every clinic, since
+    // staff can only see records carrying their own clinicId. An owner with no
+    // clinic yet gets null, and the app tells them to ask their clinic to link
+    // it (see PetDashboard's unlinked notice).
+    final clinic = _actorRole == 'staff'
+        ? _actorClinicId
+        : await _ownerPrimaryClinic(ownerId);
     final ref = _pets.doc();
     await ref.set({
       'ownerId': ownerId,
@@ -569,6 +575,19 @@ class FirestoreService {
       details: {'species': species, 'breed': breed},
     );
     return ref.id;
+  }
+
+  /// The clinic an owner already attends, if any. Used so a pet they add
+  /// themselves lands in that clinic's view rather than nowhere.
+  Future<String?> _ownerPrimaryClinic(String ownerId) async {
+    try {
+      final d = await _owners.doc(ownerId).get();
+      final ids = List<String>.from(
+          (d.data()?['clinicIds'] as List<dynamic>?) ?? const []);
+      return ids.isEmpty ? null : ids.first;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Adds a clinic to an owner's membership list so that clinic's staff may

@@ -131,6 +131,34 @@ class _Header extends StatelessWidget {
                             pet.sex),
                     ],
                   ),
+                  // A pet no clinic has claimed yet: say so plainly, rather
+                  // than leaving the owner to wonder why their vet cannot see
+                  // it and why the record stays empty.
+                  if (pet.clinicId == null) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline,
+                            size: 15,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Not linked to a clinic yet. Ask your vet to add '
+                            '${pet.name} at your next visit, and their records '
+                            'will appear here.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color:
+                                  Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   // The treating clinic, so an owner always knows who holds
                   // their pet's records. Loaded separately and silently absent
                   // for a pet not yet registered at a clinic.

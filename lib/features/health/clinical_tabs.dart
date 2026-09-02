@@ -18,7 +18,16 @@ import '../../shared/widgets/common.dart';
 
 /// The viewer is a clinic staff member (vet panel) vs. a pet owner. Controls
 /// verify actions, owner "+ Add" buttons, and which weight source is written.
-bool _isVet(BuildContext context) => context.read<AuthController>().isStaff;
+/// "Is this person entering records on the clinic's behalf?"
+///
+/// Admins are not staff — they belong to no clinic — but they hold full write
+/// access and can work in the vet panel, so they count here. Without this an
+/// admin sees the owner-side UI: no verify action, and anything they add is
+/// filed as an unverified self-report.
+bool _isVet(BuildContext context) {
+  final auth = context.read<AuthController>();
+  return auth.isStaff || auth.isAdmin;
+}
 
 /// A leading "+ Add" button that owners see at the top of each self-reportable
 /// section (v1.1 §3.4b).
